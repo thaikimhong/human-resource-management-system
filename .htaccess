@@ -1,0 +1,3 @@
+# Nothing in this project is reachable over HTTP unless a subfolder grants it.
+# Only public/.htaccess does.
+Require all denied

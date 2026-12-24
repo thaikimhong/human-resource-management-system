@@ -1,0 +1,17 @@
+# The one folder that is reachable over HTTP.
+Require all granted
+
+DirectoryIndex index.php
+
+# Any URL that is not a real file is handled by the front controller.
+# This is a URL path, so change it if the project folder is renamed or moved.
+FallbackResource /human-resource-management-system/public/index.php
+
+# Missing *.php URLs bypass FallbackResource, so send their 404 to the front controller too.
+ErrorDocument 404 /human-resource-management-system/public/index.php
+
+# Covers errors raised before PHP code can configure itself (e.g. a parse error in index.php).
+<IfModule php_module>
+    php_flag display_errors off
+    php_flag display_startup_errors off
+</IfModule>
