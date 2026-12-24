@@ -1,0 +1,69 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Core;
+
+use ErrorException;
+use Throwable;
+
+/** Logs the details of a failure and sends the client a generic JSON error. */
+final class ErrorHandler
+{
+    public static function register(string $logFile): void
+    {
+        error_reporting(E_ALL);
+        ini_set('display_errors', '0');
+        ini_set('log_errors', '1');
+        ini_set('error_log', $logFile);
+
+        // Holds back output, so stray text never ends up in front of the JSON.
+        ob_start();
+
+        set_error_handler([self::class, 'handleError']);
+        set_exception_handler([self::class, 'handleException']);
+        register_shutdown_function([self::class, 'handleShutdown']);
+    }
+
+    /** Turns warnings and notices into exceptions, so they cannot be ignored. */
+    public static function handleError(int $severity, string $message, string $file, int $line): bool
+    {
+        // False for errors silenced with @ or excluded from error_reporting.
+        if (!(error_reporting() & $severity)) {
+            return false;
+        }
+
+        throw new ErrorException($message, 0, $severity, $file, $line);
+    }
+
+    public static function handleException(Throwable $e): void
+    {
+        if ($e instanceof HttpException) {
+            self::respond(JsonResponse::error($e->getMessage(), $e->status, $e->headers));
+            return;
+        }
+
+        error_log((string) $e);
+        self::respond(JsonResponse::error('Internal server error.', 500));
+    }
+
+    /** Fatal errors (e.g. out of memory) skip the exception handler. PHP has already logged them. */
+    public static function handleShutdown(): void
+    {
+        $error = error_get_last();
+        $fatal = [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR];
+
+        if ($error !== null && in_array($error['type'], $fatal, true)) {
+            self::respond(JsonResponse::error('Internal server error.', 500));
+        }
+    }
+
+    private static function respond(JsonResponse $response): void
+    {
+        if (ob_get_level() > 0) {
+            ob_clean();
+        }
+
+        $response->send();
+    }
+}
