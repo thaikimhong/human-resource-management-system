@@ -4,26 +4,41 @@ declare(strict_types=1);
 
 namespace App\Core;
 
-/** Success bodies are {"data": ...}; error bodies are {"error": {"message": ...}}. */
+/**
+ * Success bodies are {"data": ...}. Error bodies are {"error": {"message": ...}},
+ * with "fields": {name: problem} added when particular fields are at fault.
+ */
 final class JsonResponse
 {
     /** @param array<string, string> $headers */
     private function __construct(
-        private readonly array $body,
-        private readonly int $status,
-        private readonly array $headers = [],
+        public readonly array $body,
+        public readonly int $status,
+        public readonly array $headers = [],
     ) {
     }
 
-    public static function success(mixed $data, int $status = 200): self
+    /** @param array<string, string> $headers */
+    public static function success(mixed $data, int $status = 200, array $headers = []): self
     {
-        return new self(['data' => $data], $status);
+        return new self(['data' => $data], $status, $headers);
     }
 
-    /** @param array<string, string> $headers */
-    public static function error(string $message, int $status, array $headers = []): self
+    /**
+     * @param array<string, string> $headers
+     * @param array<string, string> $fields
+     */
+    public static function error(string $message, int $status, array $headers = [], array $fields = []): self
     {
-        return new self(['error' => ['message' => $message]], $status, $headers);
+        $error = ['message' => $message] + ($fields === [] ? [] : ['fields' => $fields]);
+
+        return new self(['error' => $error], $status, $headers);
+    }
+
+    /** A copy with one more header, for middleware that decorates a response. */
+    public function withHeader(string $name, string $value): self
+    {
+        return new self($this->body, $this->status, [...$this->headers, $name => $value]);
     }
 
     public function send(): void
@@ -40,6 +55,9 @@ final class JsonResponse
             header("$name: $value");
         }
 
-        echo $json;
+        // 204 No Content must not have a body.
+        if ($this->status !== 204) {
+            echo $json;
+        }
     }
 }

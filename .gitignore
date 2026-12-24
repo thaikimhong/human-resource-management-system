@@ -7,4 +7,5 @@ CLAUDE.md
 
 # Runtime files
 storage/logs/*.log
-storage/data/*.json
+storage/data/*
+storage/test-*

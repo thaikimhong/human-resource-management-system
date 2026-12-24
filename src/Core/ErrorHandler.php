@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Core;
 
+use App\Core\Storage\ConflictException;
+use App\Core\Storage\DuplicateValueException;
+use App\Core\Validation\ValidationException;
 use ErrorException;
 use Throwable;
 
@@ -15,6 +18,11 @@ final class ErrorHandler
         error_reporting(E_ALL);
         ini_set('display_errors', '0');
         ini_set('log_errors', '1');
+
+        // Git does not keep empty folders, so a fresh clone has no log folder yet.
+        if (!is_dir(dirname($logFile))) {
+            mkdir(dirname($logFile), 0775, true);
+        }
         ini_set('error_log', $logFile);
 
         // Holds back output, so stray text never ends up in front of the JSON.
@@ -38,13 +46,30 @@ final class ErrorHandler
 
     public static function handleException(Throwable $e): void
     {
-        if ($e instanceof HttpException) {
-            self::respond(JsonResponse::error($e->getMessage(), $e->status, $e->headers));
-            return;
+        $response = self::toResponse($e);
+
+        // Expected client errors are not logged; everything else is.
+        if ($response->status >= 500) {
+            error_log((string) $e);
         }
 
-        error_log((string) $e);
-        self::respond(JsonResponse::error('Internal server error.', 500));
+        self::respond($response);
+    }
+
+    /** The one place that decides which HTTP status an exception becomes. */
+    public static function toResponse(Throwable $e): JsonResponse
+    {
+        return match (true) {
+            $e instanceof HttpException => JsonResponse::error($e->getMessage(), $e->status, $e->headers),
+            $e instanceof ValidationException => JsonResponse::error($e->getMessage(), 422, fields: $e->errors),
+            $e instanceof DuplicateValueException => JsonResponse::error(
+                $e->getMessage(),
+                409,
+                fields: array_fill_keys($e->fields, 'This value is already in use.'),
+            ),
+            $e instanceof ConflictException => JsonResponse::error($e->getMessage(), 409),
+            default => JsonResponse::error('Internal server error.', 500),
+        };
     }
 
     /** Fatal errors (e.g. out of memory) skip the exception handler. PHP has already logged them. */

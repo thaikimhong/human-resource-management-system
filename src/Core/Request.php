@@ -4,12 +4,31 @@ declare(strict_types=1);
 
 namespace App\Core;
 
+use JsonException;
+
+/** An HTTP request. It reads and parses input, but knows nothing about what the data means. */
 final class Request
 {
+    /** @var array<string, string> Header names are lower-case. */
+    private readonly array $headers;
+
+    /** @var array<string, mixed>|null Parsed body, filled on first use. */
+    private ?array $json = null;
+
+    /**
+     * @param array<string, mixed>  $query
+     * @param array<string, string> $headers
+     * @param array<string, string> $params Route parameters
+     */
     public function __construct(
         public readonly string $method,
         public readonly string $path,
+        private readonly array $query = [],
+        array $headers = [],
+        private readonly string $rawBody = '',
+        private readonly array $params = [],
     ) {
+        $this->headers = array_change_key_case($headers);
     }
 
     public static function fromGlobals(): self
@@ -28,6 +47,94 @@ final class Request
         return new self(
             strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET'),
             '/' . trim($path, '/'),
+            $_GET,
+            function_exists('getallheaders') ? getallheaders() : [],
+            (string) file_get_contents('php://input'),
         );
+    }
+
+    /** A query string value. It is an array for input such as ?id[]=1, so check the type. */
+    public function query(string $key, mixed $default = null): mixed
+    {
+        return $this->query[$key] ?? $default;
+    }
+
+    /** @return array<string, mixed> */
+    public function allQuery(): array
+    {
+        return $this->query;
+    }
+
+    public function header(string $name, ?string $default = null): ?string
+    {
+        return $this->headers[strtolower($name)] ?? $default;
+    }
+
+    /** The media type without parameters, e.g. "application/json". */
+    public function contentType(): string
+    {
+        return strtolower(trim(explode(';', $this->header('Content-Type', ''))[0]));
+    }
+
+    public function param(string $name, ?string $default = null): ?string
+    {
+        return $this->params[$name] ?? $default;
+    }
+
+    /** @return array<string, string> */
+    public function params(): array
+    {
+        return $this->params;
+    }
+
+    /** @param array<string, string> $params */
+    public function withParams(array $params): self
+    {
+        return new self($this->method, $this->path, $this->query, $this->headers, $this->rawBody, $params);
+    }
+
+    /**
+     * The JSON object sent in the body, or [] when there is no body.
+     *
+     * @return array<string, mixed>
+     * @throws HttpException 415 if the body is not declared as JSON, 400 if it is not a valid JSON object
+     */
+    public function json(): array
+    {
+        return $this->json ??= $this->parseJson();
+    }
+
+    /** One field of the JSON body. */
+    public function input(string $key, mixed $default = null): mixed
+    {
+        return $this->json()[$key] ?? $default;
+    }
+
+    /** @return array<string, mixed> */
+    private function parseJson(): array
+    {
+        $body = trim($this->rawBody);
+
+        if ($body === '') {
+            return [];
+        }
+
+        $type = $this->contentType();
+        if ($type !== 'application/json' && !str_ends_with($type, '+json')) {
+            throw new HttpException(415, 'Content-Type must be application/json.');
+        }
+
+        try {
+            $data = json_decode($body, true, 64, JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            throw new HttpException(400, 'Malformed JSON body.');
+        }
+
+        // Decoding to arrays loses the difference between {} and [], so check the text.
+        if ($body[0] !== '{') {
+            throw new HttpException(400, 'JSON body must be an object.');
+        }
+
+        return $data;
     }
 }
