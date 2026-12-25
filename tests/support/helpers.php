@@ -1,8 +1,16 @@
 <?php
 
-/** Shared by the storage tests. */
+/** Shared by the tests. */
 
 declare(strict_types=1);
+
+use App\Core\Auth\AuthenticatedUser;
+use App\Core\ErrorHandler;
+use App\Core\JsonResponse;
+use App\Core\Request;
+use App\Core\Router;
+use App\Modules\Repositories;
+use App\Modules\Role\RoleSeeder;
 
 function tempStorage(): string
 {
@@ -51,4 +59,75 @@ function writeConcurrently(string $folder, string $mode, int $writers, int $time
     assertSame('', $errors);
 
     return $printed;
+}
+
+require_once __DIR__ . '/ActingAs.php';
+
+/**
+ * The real routes on temporary storage. Unless $realAuthentication is set, every
+ * request is made by an ADMIN, without a token.
+ *
+ * @return array{Closure(string, string, ?array=, ?string=): JsonResponse, Repositories}
+ */
+function api(bool $realAuthentication = false): array
+{
+    $repositories = new Repositories(tempStorage());
+    $router = new Router();
+    $authentication = $realAuthentication ? null : new ActingAs(new AuthenticatedUser(0, 'ADMIN', 0));
+    (require dirname(__DIR__, 2) . '/routes/api.php')($router, $repositories, $authentication);
+
+    $send = static function (string $method, string $path, ?array $body = null, ?string $token = null) use ($router): JsonResponse {
+        $request = new Request(
+            $method,
+            $path,
+            headers: ['Content-Type' => 'application/json']
+                + ($token === null ? [] : ['Authorization' => "Bearer $token"]),
+            rawBody: $body === null ? '' : json_encode((object) $body),
+        );
+
+        try {
+            return $router->dispatch($request);
+        } catch (Throwable $e) {
+            // The same mapping the application uses.
+            return ErrorHandler::toResponse($e);
+        }
+    };
+
+    return [$send, $repositories];
+}
+
+/** Runs both sides of a race and returns what each one reported. */
+function race(string $folder, string $first, string $second): array
+{
+    $processes = [];
+    foreach ([['first', $first], ['second', $second]] as [$order, $action]) {
+        $command = [PHP_BINARY, __DIR__ . '/integrity.php', $folder, $order, $action];
+        $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        $processes[] = [$process, $pipes];
+    }
+
+    $reports = [];
+    foreach ($processes as [$process, $pipes]) {
+        $reports[] = stream_get_contents($pipes[1]);
+        $errors = stream_get_contents($pipes[2]);
+        proc_close($process);
+        assertSame('', $errors);
+    }
+
+    return $reports;
+}
+
+function seedRoles(Repositories $repositories): array
+{
+    return (new RoleSeeder($repositories->roles(), $repositories->integrityLock()))->seed();
+}
+
+/** A valid user for position 1 of department 1, with any field replaced. */
+function userBody(array $changes = []): array
+{
+    return $changes + [
+        'name' => 'Sok Dara', 'email' => 'dara@example.com', 'password' => 'secret-password1',
+        'roleId' => 3, 'departmentId' => 1, 'positionId' => 1,
+        'baseSalary' => 500, 'hireDate' => '2026-01-15', 'status' => 'ACTIVE',
+    ];
 }

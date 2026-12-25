@@ -19,6 +19,7 @@ final class Request
      * @param array<string, mixed>  $query
      * @param array<string, string> $headers
      * @param array<string, string> $params Route parameters
+     * @param array<string, mixed>  $attributes Facts added by middleware, e.g. who is calling
      */
     public function __construct(
         public readonly string $method,
@@ -27,6 +28,7 @@ final class Request
         array $headers = [],
         private readonly string $rawBody = '',
         private readonly array $params = [],
+        private readonly array $attributes = [],
     ) {
         $this->headers = array_change_key_case($headers);
     }
@@ -81,6 +83,14 @@ final class Request
         return $this->params[$name] ?? $default;
     }
 
+    /** A route parameter as a record id, or null unless it is a positive whole number. */
+    public function idParam(string $name): ?int
+    {
+        $value = $this->param($name, '');
+
+        return ctype_digit($value) && (int) $value > 0 ? (int) $value : null;
+    }
+
     /** @return array<string, string> */
     public function params(): array
     {
@@ -90,7 +100,19 @@ final class Request
     /** @param array<string, string> $params */
     public function withParams(array $params): self
     {
-        return new self($this->method, $this->path, $this->query, $this->headers, $this->rawBody, $params);
+        return new self($this->method, $this->path, $this->query, $this->headers, $this->rawBody, $params, $this->attributes);
+    }
+
+    public function attribute(string $name): mixed
+    {
+        return $this->attributes[$name] ?? null;
+    }
+
+    public function withAttribute(string $name, mixed $value): self
+    {
+        $attributes = [$name => $value] + $this->attributes;
+
+        return new self($this->method, $this->path, $this->query, $this->headers, $this->rawBody, $this->params, $attributes);
     }
 
     /**

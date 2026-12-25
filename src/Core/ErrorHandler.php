@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Core;
 
+use App\Core\Auth\AuthenticationException;
+use App\Core\Auth\AuthorizationException;
 use App\Core\Storage\ConflictException;
 use App\Core\Storage\DuplicateValueException;
 use App\Core\Validation\ValidationException;
@@ -18,6 +20,8 @@ final class ErrorHandler
         error_reporting(E_ALL);
         ini_set('display_errors', '0');
         ini_set('log_errors', '1');
+        // Keeps function arguments, such as passwords, out of logged stack traces.
+        ini_set('zend.exception_ignore_args', '1');
 
         // Git does not keep empty folders, so a fresh clone has no log folder yet.
         if (!is_dir(dirname($logFile))) {
@@ -61,6 +65,9 @@ final class ErrorHandler
     {
         return match (true) {
             $e instanceof HttpException => JsonResponse::error($e->getMessage(), $e->status, $e->headers),
+            $e instanceof AuthenticationException => JsonResponse::error($e->getMessage(), 401, ['WWW-Authenticate' => 'Bearer']),
+            $e instanceof AuthorizationException => JsonResponse::error($e->getMessage(), 403),
+            $e instanceof NotFoundException => JsonResponse::error($e->getMessage(), 404),
             $e instanceof ValidationException => JsonResponse::error($e->getMessage(), 422, fields: $e->errors),
             $e instanceof DuplicateValueException => JsonResponse::error(
                 $e->getMessage(),

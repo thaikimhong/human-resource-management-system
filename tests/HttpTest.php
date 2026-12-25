@@ -3,7 +3,8 @@
 declare(strict_types=1);
 
 // Goes through Apache, to check what the in-process tests cannot: real headers,
-// status codes and input. Uses the /api/demo routes.
+// status codes and input. Apache uses the real data folder, so these requests
+// write nothing.
 
 const BASE_URL = 'http://localhost/human-resource-management-system/public';
 
@@ -41,50 +42,38 @@ function http(string $method, string $path, array $headers = [], ?string $body =
     return [curl_getinfo($curl, CURLINFO_RESPONSE_CODE), $received, json_decode($text, true)];
 }
 
-test('HTTP: parameters, query and middleware header', function (): void {
-    [$status, $headers, $body] = http('GET', '/api/demo/42?page=2');
-    assertSame(200, $status);
-    assertSame(['data' => ['params' => ['id' => '42'], 'query' => ['page' => '2']]], $body);
-    assertSame('passed', $headers['x-demo-middleware']);
-    assertSame('application/json; charset=utf-8', $headers['content-type']);
+test('HTTP: public routes answer without a token', function (): void {
+    assertSame(200, http('GET', '/')[0]);
+
+    [$status, $headers] = http('GET', '/api/health');
+    assertSame([200, 'application/json; charset=utf-8'], [$status, $headers['content-type']]);
 });
 
-test('HTTP: JSON body is received, status 201', function (): void {
-    [$status, , $body] = http('POST', '/api/demo', ['Content-Type: application/json'], '{"name":"John"}');
-    assertSame(201, $status);
-    assertSame(['data' => ['name' => 'John']], $body);
+test('HTTP: protected routes are 401 without a valid token', function (): void {
+    foreach (['/api/auth/me', '/api/departments', '/api/positions/1', '/api/users'] as $path) {
+        foreach ([[], ['Authorization: Bearer ' . str_repeat('0', 64)]] as $headers) {
+            [$status, $received, $body] = http('GET', $path, $headers);
+            assertSame([401, 'Bearer'], [$status, $received['www-authenticate']]);
+            assertSame(true, isset($body['error']['message']));
+        }
+    }
 });
 
-test('HTTP: bad body gives 400 and 415', function (): void {
-    assertSame(400, http('POST', '/api/demo', ['Content-Type: application/json'], '{oops')[0]);
-    assertSame(415, http('POST', '/api/demo', ['Content-Type: text/plain'], 'hello')[0]);
-});
+test('HTTP: login rejects bad input and unknown accounts', function (): void {
+    $json = ['Content-Type: application/json'];
 
-test('HTTP: middleware blocks on a request header', function (): void {
-    [$status, , $body] = http('GET', '/api/demo/1', ['X-Demo-Block: 1']);
-    assertSame(403, $status);
-    assertSame(['error' => ['message' => 'Blocked by demo middleware.']], $body);
+    assertSame(400, http('POST', '/api/auth/login', $json, '{oops')[0]);
+    assertSame(415, http('POST', '/api/auth/login', ['Content-Type: text/plain'], 'hello')[0]);
+    assertSame(422, http('POST', '/api/auth/login', $json, '{}')[0]);
+
+    [$status, , $body] = http('POST', '/api/auth/login', $json, '{"email":"nobody@invalid.example","password":"x"}');
+    assertSame([401, 'Invalid email or password.'], [$status, $body['error']['message']]);
 });
 
 test('HTTP: 404 and 405 are rendered as JSON', function (): void {
     [$status, , $body] = http('GET', '/api/nope');
-    assertSame(404, $status);
-    assertSame(['error' => ['message' => 'Route not found.']], $body);
+    assertSame([404, ['error' => ['message' => 'Route not found.']]], [$status, $body]);
 
-
-    [$status, $headers] = http('PATCH', '/api/demo/1');
-    assertSame(405, $status);
-    assertSame('GET', $headers['allow']);
-});
-
-test('HTTP: validation gives 422 and a conflict gives 409', function (): void {
-    $json = ['Content-Type: application/json'];
-
-    [$status, , $body] = http('POST', '/api/demo/validate', $json, '{"email":"x"}');
-    assertSame(422, $status);
-    assertSame(['name' => 'This field is required.', 'email' => 'Must be a valid email address.'], $body['error']['fields']);
-
-    [$status, , $body] = http('POST', '/api/demo/conflict');
-    assertSame(409, $status);
-    assertSame(['error' => ['message' => 'Demo conflict.']], $body);
+    [$status, $headers] = http('PATCH', '/api/users/1');
+    assertSame([405, 'GET, PUT, DELETE'], [$status, $headers['allow']]);
 });

@@ -103,6 +103,37 @@ final class Rule
         );
     }
 
+    public static function min(int|float $minimum): self
+    {
+        return self::that(
+            static fn (mixed $v): bool => (is_int($v) || is_float($v)) && $v >= $minimum,
+            "Must be at least $minimum.",
+        );
+    }
+
+    /** @param string $pattern One of the Patterns constants */
+    public static function regex(string $pattern, string $problem): self
+    {
+        return self::that(
+            // preg_match() returns 1 on a match, 0 on none and false on invalid UTF-8.
+            static fn (mixed $v): bool => is_string($v) && preg_match($pattern, $v) === 1,
+            $problem,
+        );
+    }
+
+    /**
+     * A new password. The regex checks its complexity. The byte checks are not a
+     * pattern: bcrypt ignores everything after 72 bytes and refuses null bytes.
+     */
+    public static function password(): self
+    {
+        return self::that(
+            static fn (mixed $v): bool => is_string($v) && preg_match(Patterns::PASSWORD, $v) === 1
+                && strlen($v) <= 72 && !str_contains($v, "\0"),
+            'Must be at least 8 characters with a letter and a digit, and at most 72 bytes.',
+        );
+    }
+
     /** @param Closure(mixed): bool $passes */
     private static function that(Closure $passes, string $problem): self
     {

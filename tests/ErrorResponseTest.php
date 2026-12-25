@@ -37,3 +37,8 @@ test('unexpected exceptions reveal nothing', function (): void {
         assertSame(['error' => ['message' => 'Internal server error.']], $response->body);
     }
 });
+
+test('a missing record is 404', function (): void {
+    $response = ErrorHandler::toResponse(new App\Core\NotFoundException('Gone.'));
+    assertSame([404, ['error' => ['message' => 'Gone.']]], [$response->status, $response->body]);
+});

@@ -6,6 +6,7 @@ use App\Core\Autoloader;
 use App\Core\Env;
 use App\Core\ErrorHandler;
 use App\Core\Router;
+use App\Modules\Repositories;
 
 define('BASE_PATH', dirname(__DIR__));
 
@@ -21,6 +22,6 @@ $config = require BASE_PATH . '/config/app.php';
 date_default_timezone_set($config['timezone']);
 
 $router = new Router();
-(require BASE_PATH . '/routes/api.php')($router);
+(require BASE_PATH . '/routes/api.php')($router, new Repositories($config['storage_path']));
 
 return $router;
