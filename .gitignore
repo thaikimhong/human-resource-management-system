@@ -9,3 +9,4 @@ CLAUDE.md
 storage/logs/*.log
 storage/data/*
 storage/test-*
+
