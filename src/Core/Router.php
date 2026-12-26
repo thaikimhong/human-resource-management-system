@@ -21,6 +21,9 @@ final class Router
     /** @var array<string, array<string, array{Closure, list<Middleware>}>> regex => method => route */
     private array $dynamic = [];
 
+    /** @var list<string> "METHOD /path" of every route, as written. */
+    private array $registered = [];
+
     private string $prefix = '';
 
     /** @var list<Middleware> Middleware of the enclosing groups. */
@@ -74,6 +77,12 @@ final class Router
         } finally {
             [$this->prefix, $this->middleware] = [$oldPrefix, $oldMiddleware];
         }
+    }
+
+    /** @return list<string> */
+    public function routes(): array
+    {
+        return $this->registered;
     }
 
     public function dispatch(Request $request): JsonResponse
@@ -138,6 +147,7 @@ final class Router
         }
 
         $table[$key][$method] = $route;
+        $this->registered[] = "$method $path";
     }
 
     private function join(string $path): string

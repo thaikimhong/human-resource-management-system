@@ -10,9 +10,14 @@ declare(strict_types=1);
 
 use App\Core\Autoloader;
 use App\Core\Storage\ConflictException;
+use App\Core\Validation\Rule;
 use App\Core\Validation\ValidationException;
+use App\Core\Validation\Validator;
 use App\Modules\Auth\AdminProvisionerFactory;
+use App\Modules\Department\Services\DepartmentService;
+use App\Modules\Position\Services\PositionService;
 use App\Modules\Repositories;
+use App\Modules\User\Services\UserService;
 
 if (PHP_SAPI !== 'cli') {
     exit;
@@ -61,22 +66,59 @@ $ask = static function (string $label, bool $hidden = false): string {
     return rtrim($line, "\r\n");
 };
 
+// A person can try again. Piped input cannot: the next line answers the next question.
+$reject = static function (string $problem): void {
+    fwrite(STDERR, "$problem\n");
+
+    if (!stream_isatty(STDIN)) {
+        fwrite(STDERR, "Nothing was changed.\n");
+        exit(1);
+    }
+};
+
+/** @param list<Rule> $rules Asks until the answer passes them. */
+$askValid = static function (string $field, string $label, array $rules, bool $hidden = false) use ($ask, $reject): string|float {
+    while (true) {
+        $answer = $ask($label, $hidden);
+        // Spaces can be part of a password.
+        $value = $hidden ? $answer : trim($answer);
+
+        if ($field === 'baseSalary' && is_numeric($value)) {
+            $value = (float) $value;
+        }
+
+        try {
+            return Validator::validate([$field => $value], [$field => $rules])[$field];
+        } catch (ValidationException $e) {
+            $reject("$field: {$e->errors[$field]}");
+        }
+    }
+};
+
+$rules = UserService::fieldRules();
 $profile = [
-    'name' => $ask('Full name'),
-    'email' => $ask('Email'),
-    'password' => $ask('Password (8+ characters, with a letter and a digit)', hidden: true),
+    'name' => $askValid('name', 'Full name', $rules['name']),
+    'email' => $askValid('email', 'Email', $rules['email']),
 ];
 
-if ($ask('Repeat password', hidden: true) !== $profile['password']) {
-    fwrite(STDERR, "The passwords do not match. Nothing was changed.\n");
-    exit(1);
+while (true) {
+    $profile['password'] = $askValid('password', 'Password (8+ characters, with a letter and a digit)', $rules['password'], hidden: true);
+
+    if ($ask('Repeat password', hidden: true) === $profile['password']) {
+        break;
+    }
+
+    $reject('The passwords do not match.');
 }
 
-$department = $ask('Department name (created if new)');
-$position = $ask('Position name (created if new)');
-$salary = $ask('Base salary');
-$profile['baseSalary'] = is_numeric($salary) ? (float) $salary : $salary;
-$profile['hireDate'] = $ask('Hire date (YYYY-MM-DD)');
+$department = $askValid('department', 'Department name (created if new)', [
+    Rule::required(), Rule::maxLength(DepartmentService::NAME_MAX_LENGTH),
+]);
+$position = $askValid('position', 'Position name (created if new)', [
+    Rule::required(), Rule::maxLength(PositionService::NAME_MAX_LENGTH),
+]);
+$profile['baseSalary'] = $askValid('baseSalary', 'Base salary', $rules['baseSalary']);
+$profile['hireDate'] = $askValid('hireDate', 'Hire date (YYYY-MM-DD)', $rules['hireDate']);
 
 try {
     $admin = $provisioner->create($profile, $department, $position);
@@ -90,4 +132,4 @@ try {
     exit(1);
 }
 
-echo "Administrator {$admin['email']} created.\n";
+echo "Administrator {$admin['email']} created. Sign in with POST /api/v1/auth/login.\n";

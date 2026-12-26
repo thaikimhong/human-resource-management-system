@@ -133,6 +133,10 @@ final class UserService
                 }
             }
 
+            if ($this->isLastActiveAdmin($current) && !$this->isActiveAdmin($data)) {
+                throw $this->lastAdminConflict();
+            }
+
             $updated = $this->users->update($id, $data) ?? throw $this->notFound();
 
             if (isset($data['password']) || $data['status'] === 'TERMINATED') {
@@ -146,7 +150,11 @@ final class UserService
     public function delete(int $id): void
     {
         $this->integrity->run(function () use ($id): void {
-            $this->find($id);
+            $user = $this->find($id);
+
+            if ($this->isLastActiveAdmin($user)) {
+                throw $this->lastAdminConflict();
+            }
 
             if ($this->managesDepartment($id)) {
                 throw new ConflictException('This user manages a department. Clear or reassign that manager first.');
@@ -158,6 +166,41 @@ final class UserService
 
             $this->sessions->revokeAllFor($id);
         });
+    }
+
+    /** True if an ADMIN other than $exceptId is ACTIVE. */
+    public function hasActiveAdmin(?int $exceptId = null): bool
+    {
+        foreach ($this->users->findAll() as $user) {
+            if ($user['id'] !== $exceptId && $this->isActiveAdmin($user)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @param array<string, mixed> $user */
+    private function isActiveAdmin(array $user): bool
+    {
+        return ($user['status'] ?? null) === 'ACTIVE'
+            && ($this->roles->findById($user['roleId'] ?? 0)['name'] ?? null) === Role::ADMIN;
+    }
+
+    /**
+     * Removing this one would leave nobody able to administer. Call inside the
+     * integrity lock, or two admins could remove each other at the same moment.
+     *
+     * @param array<string, mixed> $user
+     */
+    private function isLastActiveAdmin(array $user): bool
+    {
+        return $this->isActiveAdmin($user) && !$this->hasActiveAdmin($user['id']);
+    }
+
+    private function lastAdminConflict(): ConflictException
+    {
+        return new ConflictException('The last active administrator cannot be demoted, deactivated or deleted.');
     }
 
     /** @return array<string, mixed> The stored record, including the password hash. */
@@ -210,7 +253,28 @@ final class UserService
             }
         }
 
-        $rules = [
+        $rules = self::fieldRules();
+
+        if (!$passwordRequired) {
+            unset($rules['password']);
+        }
+
+        $data = Validator::validate($input, $rules);
+        $data['phone'] ??= null;
+        $data['baseSalary'] = (float) $data['baseSalary'];
+
+        return $data;
+    }
+
+    /**
+     * The rules of every user field. Public so that bin/create-admin.php can check
+     * each answer as it is typed; create() still checks everything again.
+     *
+     * @return array<string, list<Rule>>
+     */
+    public static function fieldRules(): array
+    {
+        return [
             'name' => [
                 Rule::required(),
                 Rule::string(),
@@ -229,17 +293,8 @@ final class UserService
             'baseSalary' => [Rule::required(), Rule::numeric(), Rule::min(0)],
             'hireDate' => [Rule::required(), Rule::date()],
             'status' => [Rule::required(), Rule::in(self::STATUSES)],
+            'password' => [Rule::required(), Rule::password()],
         ];
-
-        if ($passwordRequired) {
-            $rules['password'] = [Rule::required(), Rule::password()];
-        }
-
-        $data = Validator::validate($input, $rules);
-        $data['phone'] ??= null;
-        $data['baseSalary'] = (float) $data['baseSalary'];
-
-        return $data;
     }
 
     /**

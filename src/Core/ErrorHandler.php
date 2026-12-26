@@ -6,6 +6,7 @@ namespace App\Core;
 
 use App\Core\Auth\AuthenticationException;
 use App\Core\Auth\AuthorizationException;
+use App\Core\Auth\TooManyAttemptsException;
 use App\Core\Storage\ConflictException;
 use App\Core\Storage\DuplicateValueException;
 use App\Core\Validation\ValidationException;
@@ -67,6 +68,11 @@ final class ErrorHandler
             $e instanceof HttpException => JsonResponse::error($e->getMessage(), $e->status, $e->headers),
             $e instanceof AuthenticationException => JsonResponse::error($e->getMessage(), 401, ['WWW-Authenticate' => 'Bearer']),
             $e instanceof AuthorizationException => JsonResponse::error($e->getMessage(), 403),
+            $e instanceof TooManyAttemptsException => JsonResponse::error(
+                $e->getMessage(),
+                429,
+                ['Retry-After' => (string) $e->retryAfterSeconds],
+            ),
             $e instanceof NotFoundException => JsonResponse::error($e->getMessage(), 404),
             $e instanceof ValidationException => JsonResponse::error($e->getMessage(), 422, fields: $e->errors),
             $e instanceof DuplicateValueException => JsonResponse::error(

@@ -16,31 +16,31 @@ final class PositionController
     {
     }
 
-    /** GET /api/positions -> 200 */
+    /** GET /api/v1/positions -> 200 */
     public function index(Request $request): JsonResponse
     {
         return JsonResponse::success($this->positions->list());
     }
 
-    /** GET /api/positions/{id} -> 200, 404 */
+    /** GET /api/v1/positions/{id} -> 200, 404 */
     public function show(Request $request): JsonResponse
     {
         return JsonResponse::success($this->positions->get($this->id($request)));
     }
 
-    /** POST /api/positions {name, departmentId, description?} -> 201, 400, 409, 415, 422 */
+    /** POST /api/v1/positions {name, departmentId, description?} -> 201, 400, 409, 415, 422 */
     public function store(Request $request): JsonResponse
     {
         return JsonResponse::success($this->positions->create($request->json()), 201);
     }
 
-    /** PUT /api/positions/{id} {name, departmentId, description?} -> 200, 400, 404, 409, 415, 422 */
+    /** PUT /api/v1/positions/{id} {name, departmentId, description?} -> 200, 400, 404, 409, 415, 422 */
     public function update(Request $request): JsonResponse
     {
         return JsonResponse::success($this->positions->replace($this->id($request), $request->json()));
     }
 
-    /** DELETE /api/positions/{id} -> 204, 404, 409 */
+    /** DELETE /api/v1/positions/{id} -> 204, 404, 409 */
     public function destroy(Request $request): JsonResponse
     {
         $this->positions->delete($this->id($request));

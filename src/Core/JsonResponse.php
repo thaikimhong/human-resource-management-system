@@ -50,6 +50,8 @@ final class JsonResponse
         header_remove('X-Powered-By');
         header('Content-Type: application/json; charset=utf-8');
         header('X-Content-Type-Options: nosniff');
+        // Responses hold personal and salary data, so nothing may keep a copy.
+        header('Cache-Control: no-store');
 
         foreach ($this->headers as $name => $value) {
             header("$name: $value");

@@ -1,12 +1,15 @@
 <?php
 
-/** Usage: php writer.php <directory> <start-file> create|update|unique|approve <writer-number> <times> */
+/** Usage: php writer.php <directory> <start-file> create|update|unique|approve|throttle <writer-number> <times> */
 
 declare(strict_types=1);
 
+use App\Core\Auth\TooManyAttemptsException;
 use App\Core\Autoloader;
 use App\Core\Storage\ConflictException;
 use App\Core\Storage\JsonRepository;
+use App\Modules\Auth\Services\LoginThrottle;
+use App\Modules\Repositories;
 
 if (PHP_SAPI !== 'cli') {
     exit;
@@ -30,6 +33,15 @@ for ($i = 1; $i <= (int) $times; $i++) {
     } elseif ($mode === 'update') {
         // Each writer changes its own field of the same record.
         $repository->update(1, ["field$writer" => $i]);
+    } elseif ($mode === 'throttle') {
+        $repositories = new Repositories($directory);
+        try {
+            (new LoginThrottle($repositories->loginAttempts(), $repositories->integrityLock()))
+                ->attempt('a@example.com', '192.0.2.1');
+            echo 'won ';
+        } catch (TooManyAttemptsException) {
+            echo 'lost ';
+        }
     } else {
         // Every writer attempts the same thing; only one may succeed.
         try {

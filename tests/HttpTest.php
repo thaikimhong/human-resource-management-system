@@ -45,12 +45,12 @@ function http(string $method, string $path, array $headers = [], ?string $body =
 test('HTTP: public routes answer without a token', function (): void {
     assertSame(200, http('GET', '/')[0]);
 
-    [$status, $headers] = http('GET', '/api/health');
+    [$status, $headers] = http('GET', '/api/v1/health');
     assertSame([200, 'application/json; charset=utf-8'], [$status, $headers['content-type']]);
 });
 
 test('HTTP: protected routes are 401 without a valid token', function (): void {
-    foreach (['/api/auth/me', '/api/departments', '/api/positions/1', '/api/users'] as $path) {
+    foreach (['/api/v1/auth/me', '/api/v1/departments', '/api/v1/positions/1', '/api/v1/users'] as $path) {
         foreach ([[], ['Authorization: Bearer ' . str_repeat('0', 64)]] as $headers) {
             [$status, $received, $body] = http('GET', $path, $headers);
             assertSame([401, 'Bearer'], [$status, $received['www-authenticate']]);
@@ -62,18 +62,47 @@ test('HTTP: protected routes are 401 without a valid token', function (): void {
 test('HTTP: login rejects bad input and unknown accounts', function (): void {
     $json = ['Content-Type: application/json'];
 
-    assertSame(400, http('POST', '/api/auth/login', $json, '{oops')[0]);
-    assertSame(415, http('POST', '/api/auth/login', ['Content-Type: text/plain'], 'hello')[0]);
-    assertSame(422, http('POST', '/api/auth/login', $json, '{}')[0]);
+    assertSame(400, http('POST', '/api/v1/auth/login', $json, '{oops')[0]);
+    assertSame(415, http('POST', '/api/v1/auth/login', ['Content-Type: text/plain'], 'hello')[0]);
+    assertSame(422, http('POST', '/api/v1/auth/login', $json, '{}')[0]);
 
-    [$status, , $body] = http('POST', '/api/auth/login', $json, '{"email":"nobody@invalid.example","password":"x"}');
-    assertSame([401, 'Invalid email or password.'], [$status, $body['error']['message']]);
+});
+
+// Apache uses the real data folder: this leaves a temporary login_attempts record,
+// under a new made-up email each run, so that runs cannot lock each other out.
+test('HTTP: repeated wrong passwords are locked out with 429', function (): void {
+    $body = json_encode(['email' => bin2hex(random_bytes(8)) . '@invalid.example', 'password' => 'x']);
+    $attempt = static fn (): array => http('POST', '/api/v1/auth/login', ['Content-Type: application/json'], $body);
+
+    [$status, , $error] = $attempt();
+    assertSame([401, 'Invalid email or password.'], [$status, $error['error']['message']]);
+    foreach (range(2, 5) as $ignored) {
+        assertSame(401, $attempt()[0]);
+    }
+
+    [$status, $headers] = $attempt();
+    assertSame([429, true], [$status, (int) $headers['retry-after'] > 0]);
+});
+
+test('HTTP: responses are not cached, and nothing outside public/ is served', function (): void {
+    assertSame('no-store', http('GET', '/api/v1/health')[1]['cache-control']);
+
+    // BASE_URL ends in public/, so these go one level up.
+    foreach (['storage/data/roles.json', 'storage/logs/app.log', '.env.example', 'README.md', 'config/app.php', 'tests/run.php'] as $file) {
+        assertSame([$file, 403], [$file, http('GET', "/../$file")[0]]);
+    }
+});
+
+test('HTTP: paths without a version are 404', function (): void {
+    foreach (['/api/health', '/api/departments', '/api/auth/me'] as $path) {
+        assertSame(404, http('GET', $path)[0]);
+    }
 });
 
 test('HTTP: 404 and 405 are rendered as JSON', function (): void {
-    [$status, , $body] = http('GET', '/api/nope');
+    [$status, , $body] = http('GET', '/api/v1/nope');
     assertSame([404, ['error' => ['message' => 'Route not found.']]], [$status, $body]);
 
-    [$status, $headers] = http('PATCH', '/api/users/1');
+    [$status, $headers] = http('PATCH', '/api/v1/users/1');
     assertSame([405, 'GET, PUT, DELETE'], [$status, $headers['allow']]);
 });

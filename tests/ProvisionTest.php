@@ -99,3 +99,50 @@ test('provisioning: two simultaneous runs create one ADMIN', function (): void {
     assertSame([0, 1], $codes);
     assertSame(1, count((new Repositories($folder))->users()->findAll()));
 });
+
+test('provisioning: the new administrator can sign in', function (): void {
+    [$send, $repositories] = api(realAuthentication: true);
+    AdminProvisionerFactory::create($repositories)->create(ADMIN_PROFILE, 'HR', 'Admin');
+
+    $login = $send('POST', '/api/v1/auth/login', ['email' => ADMIN_PROFILE['email'], 'password' => ADMIN_PROFILE['password']]);
+    assertSame(200, $login->status);
+
+    $me = $send('GET', '/api/v1/auth/me', token: $login->body['data']['token']);
+    assertSame([200, 'ADMIN'], [$me->status, $me->body['data']['role']]);
+});
+
+test('seeding: the command can be repeated and changes nothing the second time', function (): void {
+    $folder = tempStorage();
+    $run = static fn (): string => (string) shell_exec(
+        escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__) . '/bin/seed.php') . ' ' . escapeshellarg($folder),
+    );
+
+    assertSame(true, str_contains($run(), 'Created roles: ADMIN, MANAGER, EMPLOYEE'));
+    $stored = file_get_contents("$folder/roles.json");
+
+    assertSame(true, str_contains($run(), 'Roles already exist.'));
+    assertSame($stored, file_get_contents("$folder/roles.json"));
+});
+
+test('provisioning: existing departments, positions and users are left alone', function (): void {
+    $repositories = new Repositories(tempStorage());
+    seedRoles($repositories);
+    $repositories->departments()->create(['name' => 'Human Resources', 'managerId' => null]);
+    $repositories->positions()->create(['name' => 'Clerk', 'description' => 'Existing', 'departmentId' => 1]);
+    $repositories->users()->create(['email' => 'old@example.com', 'roleId' => 3, 'status' => 'ACTIVE']);
+    $before = [$repositories->departments()->findAll(), $repositories->positions()->findById(1), $repositories->users()->findById(1)];
+
+    AdminProvisionerFactory::create($repositories)->create(ADMIN_PROFILE, 'human resources', 'Admin');
+
+    assertSame($before, [$repositories->departments()->findAll(), $repositories->positions()->findById(1), $repositories->users()->findById(1)]);
+    assertSame(2, count($repositories->users()->findAll()));
+});
+
+test('provisioning: the command can recover access when no admin is ACTIVE', function (): void {
+    $folder = tempStorage();
+    assertSame(0, runCreateAdmin($folder, ADMIN_ANSWERS)[0]);
+    // Only possible by editing the data: the API refuses it.
+    (new Repositories($folder))->users()->update(1, ['status' => 'PROBATION']);
+
+    assertSame(0, runCreateAdmin($folder, array_replace(ADMIN_ANSWERS, [1 => 'recovery@example.com']))[0]);
+});

@@ -17,20 +17,20 @@ final class UserController
     {
     }
 
-    /** GET /api/users -> 200, 401, 403 (ADMIN, MANAGER) */
+    /** GET /api/v1/users -> 200, 401, 403 (ADMIN, MANAGER) */
     public function index(Request $request): JsonResponse
     {
         return JsonResponse::success($this->users->list(AuthenticatedUser::of($request)));
     }
 
-    /** GET /api/users/{id} -> 200, 401, 403, 404 */
+    /** GET /api/v1/users/{id} -> 200, 401, 403, 404 */
     public function show(Request $request): JsonResponse
     {
         return JsonResponse::success($this->users->get(AuthenticatedUser::of($request), $this->id($request)));
     }
 
     /**
-     * POST /api/users -> 201, 400, 409, 415, 422
+     * POST /api/v1/users -> 201, 400, 409, 415, 422
      * {name, email, password, roleId, departmentId, positionId, baseSalary, hireDate, status, phone?}
      */
     public function store(Request $request): JsonResponse
@@ -38,13 +38,13 @@ final class UserController
         return JsonResponse::success($this->users->create($request->json()), 201);
     }
 
-    /** PUT /api/users/{id} (as POST, password optional) -> 200, 400, 404, 409, 415, 422 */
+    /** PUT /api/v1/users/{id} (as POST, password optional) -> 200, 400, 401, 403, 404, 409, 415, 422 */
     public function update(Request $request): JsonResponse
     {
         return JsonResponse::success($this->users->replace($this->id($request), $request->json()));
     }
 
-    /** DELETE /api/users/{id} -> 204, 404, 409 */
+    /** DELETE /api/v1/users/{id} -> 204, 404, 409 */
     public function destroy(Request $request): JsonResponse
     {
         $this->users->delete($this->id($request));

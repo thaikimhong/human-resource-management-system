@@ -18,7 +18,6 @@ use SensitiveParameter;
 final class AdminProvisioner
 {
     public function __construct(
-        private readonly RepositoryInterface $users,
         private readonly RepositoryInterface $roles,
         private readonly RepositoryInterface $departments,
         private readonly RepositoryInterface $positions,
@@ -30,18 +29,10 @@ final class AdminProvisioner
     ) {
     }
 
-    /** True if some ADMIN can sign in. A terminated one does not count. */
+    /** True if some ADMIN is ACTIVE. Otherwise this is how access is recovered. */
     public function adminExists(): bool
     {
-        $adminRole = $this->roleId(Role::ADMIN);
-
-        foreach ($this->users->findAll() as $user) {
-            if ($adminRole !== null && ($user['roleId'] ?? null) === $adminRole && $user['status'] !== 'TERMINATED') {
-                return true;
-            }
-        }
-
-        return false;
+        return $this->userService->hasActiveAdmin();
     }
 
     /**

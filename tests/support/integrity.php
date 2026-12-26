@@ -49,6 +49,12 @@ $pauses = [
     'demote-manager' => ['positions', 'findById'],
 ];
 
+// e.g. "demote-admin-2": what is done to which user. The last check is a read of all users.
+$adminAction = preg_match('/^(demote|terminate|delete)-admin-([12])$/', $action, $admin) === 1;
+if ($adminAction) {
+    $pauses[$action] = ['users', 'findAll'];
+}
+
 if ($order === 'first') {
     [$collection, $method] = $pauses[$action];
     $store[$collection] = new PausingRepository($store[$collection], $signal, $method);
@@ -74,8 +80,16 @@ $user = static fn (int $departmentId, int $positionId): array => [
     'baseSalary' => 1, 'hireDate' => '2026-01-01', 'status' => 'ACTIVE',
 ];
 
+$changeAdmin = static function (string $what, int $id) use ($users, $user): void {
+    $changes = $what === 'demote' ? ['roleId' => 3] : ['roleId' => 1, 'status' => 'TERMINATED'];
+
+    $what === 'delete'
+        ? $users->delete($id)
+        : $users->replace($id, $changes + ['email' => "admin$id@example.com"] + $user(1, 1));
+};
+
 try {
-    match ($action) {
+    $adminAction ? $changeAdmin($admin[1], (int) $admin[2]) : match ($action) {
         'delete-department' => $departments->delete(1),
         'create-position' => $positions->create(['name' => 'Clerk', 'departmentId' => 1]),
         'move-position' => $positions->replace(1, ['name' => 'Clerk', 'departmentId' => 1]),

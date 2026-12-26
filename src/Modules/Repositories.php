@@ -25,6 +25,11 @@ final class Repositories
         return new JsonRepository('departments', $this->directory, unique: ['name', 'managerId']);
     }
 
+    public function loginAttempts(): RepositoryInterface
+    {
+        return new JsonRepository('login_attempts', $this->directory, unique: ['key']);
+    }
+
     public function positions(): RepositoryInterface
     {
         return new JsonRepository('positions', $this->directory, unique: [['departmentId', 'name']]);

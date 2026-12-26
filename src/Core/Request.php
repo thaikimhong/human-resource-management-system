@@ -9,6 +9,9 @@ use JsonException;
 /** An HTTP request. It reads and parses input, but knows nothing about what the data means. */
 final class Request
 {
+    /** Far above any valid body, and small enough to parse safely. */
+    public const MAX_BODY_BYTES = 65536;
+
     /** @var array<string, string> Header names are lower-case. */
     private readonly array $headers;
 
@@ -29,6 +32,7 @@ final class Request
         private readonly string $rawBody = '',
         private readonly array $params = [],
         private readonly array $attributes = [],
+        public readonly string $ip = '',
     ) {
         $this->headers = array_change_key_case($headers);
     }
@@ -51,7 +55,11 @@ final class Request
             '/' . trim($path, '/'),
             $_GET,
             function_exists('getallheaders') ? getallheaders() : [],
-            (string) file_get_contents('php://input'),
+            // One byte over the limit is enough to know the body is too large.
+            (string) file_get_contents('php://input', length: self::MAX_BODY_BYTES + 1),
+            // The connecting address. Headers such as X-Forwarded-For are chosen by the
+            // client, so they are ignored until a trusted proxy is configured.
+            ip: (string) ($_SERVER['REMOTE_ADDR'] ?? ''),
         );
     }
 
@@ -100,7 +108,7 @@ final class Request
     /** @param array<string, string> $params */
     public function withParams(array $params): self
     {
-        return new self($this->method, $this->path, $this->query, $this->headers, $this->rawBody, $params, $this->attributes);
+        return new self($this->method, $this->path, $this->query, $this->headers, $this->rawBody, $params, $this->attributes, $this->ip);
     }
 
     public function attribute(string $name): mixed
@@ -112,14 +120,14 @@ final class Request
     {
         $attributes = [$name => $value] + $this->attributes;
 
-        return new self($this->method, $this->path, $this->query, $this->headers, $this->rawBody, $this->params, $attributes);
+        return new self($this->method, $this->path, $this->query, $this->headers, $this->rawBody, $this->params, $attributes, $this->ip);
     }
 
     /**
      * The JSON object sent in the body, or [] when there is no body.
      *
      * @return array<string, mixed>
-     * @throws HttpException 415 if the body is not declared as JSON, 400 if it is not a valid JSON object
+     * @throws HttpException 413 if the body is too large, 415 if the body is not declared as JSON, 400 if it is not a valid JSON object
      */
     public function json(): array
     {
@@ -135,6 +143,10 @@ final class Request
     /** @return array<string, mixed> */
     private function parseJson(): array
     {
+        if (strlen($this->rawBody) > self::MAX_BODY_BYTES) {
+            throw new HttpException(413, 'Request body is too large.');
+        }
+
         $body = trim($this->rawBody);
 
         if ($body === '') {

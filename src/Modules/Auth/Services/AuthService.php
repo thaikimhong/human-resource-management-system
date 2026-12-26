@@ -20,14 +20,16 @@ final class AuthService
         private readonly RepositoryInterface $roles,
         private readonly SessionService $sessions,
         private readonly IntegrityLock $integrity,
+        private readonly LoginThrottle $throttle,
     ) {
     }
 
     /**
      * @param array<string, mixed> $input
+     * @param string               $ip    The caller's address
      * @return array{token: string, tokenType: string, expiresAt: string, user: array<string, mixed>}
      */
-    public function login(#[SensitiveParameter] array $input): array
+    public function login(#[SensitiveParameter] array $input, string $ip): array
     {
         if (is_string($input['email'] ?? null)) {
             $input['email'] = trim($input['email']);
@@ -39,6 +41,9 @@ final class AuthService
             'password' => [Rule::required(), Rule::string()],
         ]);
 
+        // Refuses a locked-out caller before the password is looked at.
+        $this->throttle->attempt($data['email'], $ip);
+
         $user = $this->findByEmail($data['email']);
 
         if (!$this->passwordMatches($data['password'], $user) || !$this->mayUseAccount($user)) {
@@ -47,7 +52,7 @@ final class AuthService
 
         // Inside the lock, so that a termination or password change cannot slip in
         // between checking the account and creating the session.
-        return $this->integrity->run(function () use ($user): array {
+        $signedIn = $this->integrity->run(function () use ($user): array {
             $current = $this->users->findById($user['id']);
 
             if (!$this->mayUseAccount($current) || $current['password'] !== $user['password']) {
@@ -63,6 +68,10 @@ final class AuthService
                 'user' => $this->profile($current),
             ];
         });
+
+        $this->throttle->clear($data['email'], $ip);
+
+        return $signedIn;
     }
 
     /** @param string|null $header The Authorization header */

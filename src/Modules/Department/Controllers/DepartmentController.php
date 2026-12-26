@@ -16,31 +16,31 @@ final class DepartmentController
     {
     }
 
-    /** GET /api/departments -> 200 */
+    /** GET /api/v1/departments -> 200 */
     public function index(Request $request): JsonResponse
     {
         return JsonResponse::success($this->departments->list());
     }
 
-    /** GET /api/departments/{id} -> 200, 404 */
+    /** GET /api/v1/departments/{id} -> 200, 404 */
     public function show(Request $request): JsonResponse
     {
         return JsonResponse::success($this->departments->get($this->id($request)));
     }
 
-    /** POST /api/departments {name, managerId?} -> 201, 400, 409, 415, 422 */
+    /** POST /api/v1/departments {name, managerId?} -> 201, 400, 409, 415, 422 */
     public function store(Request $request): JsonResponse
     {
         return JsonResponse::success($this->departments->create($request->json()), 201);
     }
 
-    /** PUT /api/departments/{id} {name, managerId?} -> 200, 400, 404, 409, 415, 422 */
+    /** PUT /api/v1/departments/{id} {name, managerId?} -> 200, 400, 404, 409, 415, 422 */
     public function update(Request $request): JsonResponse
     {
         return JsonResponse::success($this->departments->replace($this->id($request), $request->json()));
     }
 
-    /** DELETE /api/departments/{id} -> 204, 404, 409 */
+    /** DELETE /api/v1/departments/{id} -> 204, 404, 409 */
     public function destroy(Request $request): JsonResponse
     {
         $this->departments->delete($this->id($request));

@@ -22,6 +22,6 @@ $config = require BASE_PATH . '/config/app.php';
 date_default_timezone_set($config['timezone']);
 
 $router = new Router();
-(require BASE_PATH . '/routes/api.php')($router, new Repositories($config['storage_path']));
+(require BASE_PATH . '/routes/api.php')($router, new Repositories($config['storage_path']), loginLimit: $config['login_limit']);
 
 return $router;

@@ -76,13 +76,14 @@ function api(bool $realAuthentication = false): array
     $authentication = $realAuthentication ? null : new ActingAs(new AuthenticatedUser(0, 'ADMIN', 0));
     (require dirname(__DIR__, 2) . '/routes/api.php')($router, $repositories, $authentication);
 
-    $send = static function (string $method, string $path, ?array $body = null, ?string $token = null) use ($router): JsonResponse {
+    $send = static function (string $method, string $path, ?array $body = null, ?string $token = null, string $ip = '192.0.2.1') use ($router): JsonResponse {
         $request = new Request(
             $method,
             $path,
             headers: ['Content-Type' => 'application/json']
                 + ($token === null ? [] : ['Authorization' => "Bearer $token"]),
             rawBody: $body === null ? '' : json_encode((object) $body),
+            ip: $ip,
         );
 
         try {
@@ -130,4 +131,48 @@ function userBody(array $changes = []): array
         'roleId' => 3, 'departmentId' => 1, 'positionId' => 1,
         'baseSalary' => 500, 'hireDate' => '2026-01-15', 'status' => 'ACTIVE',
     ];
+}
+
+const TEST_PASSWORD = 'correct-horse-1';
+
+/**
+ * The real routes with real authentication, on temporary storage.
+ * IT (1): admin 1, manager 2 (assigned), employee 3. HR (2): employee 4.
+ *
+ * @return array{Closure, Repositories}
+ */
+function secured(): array
+{
+    [$send, $repositories] = api(realAuthentication: true);
+    seedRoles($repositories);
+    $repositories->departments()->create(['name' => 'IT', 'managerId' => null]);
+    $repositories->departments()->create(['name' => 'HR', 'managerId' => null]);
+    $repositories->positions()->create(['name' => 'Developer', 'description' => null, 'departmentId' => 1]);
+    $repositories->positions()->create(['name' => 'Recruiter', 'description' => null, 'departmentId' => 2]);
+
+    // A low cost keeps the tests fast; password_verify() reads it from the hash.
+    $hash = password_hash(TEST_PASSWORD, PASSWORD_DEFAULT, ['cost' => 4]);
+    foreach (['admin' => [1, 1, 1], 'manager' => [2, 1, 1], 'employee' => [3, 1, 1], 'other' => [3, 2, 2]] as $name => [$role, $department, $position]) {
+        $repositories->users()->create([
+            'name' => ucfirst($name), 'email' => "$name@example.com", 'password' => $hash, 'phone' => null,
+            'roleId' => $role, 'departmentId' => $department, 'positionId' => $position,
+            'baseSalary' => 1000.0, 'hireDate' => '2026-01-01', 'status' => 'ACTIVE',
+        ]);
+    }
+    $repositories->departments()->update(1, ['managerId' => 2]);
+
+    return [$send, $repositories];
+}
+
+function login(Closure $send, string $who): string
+{
+    $response = $send('POST', '/api/v1/auth/login', ['email' => "$who@example.com", 'password' => TEST_PASSWORD]);
+    assertSame(200, $response->status);
+
+    return $response->body['data']['token'];
+}
+
+function statusOfMe(Closure $send, ?string $token): int
+{
+    return $send('GET', '/api/v1/auth/me', token: $token)->status;
 }

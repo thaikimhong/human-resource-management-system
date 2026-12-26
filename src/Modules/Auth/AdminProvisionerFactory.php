@@ -22,7 +22,6 @@ final class AdminProvisionerFactory
         $positions = $repositories->positions();
 
         return new AdminProvisioner(
-            $users,
             $roles,
             $departments,
             $positions,
